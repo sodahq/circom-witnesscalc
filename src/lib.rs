@@ -526,6 +526,59 @@ fn witness<T: FieldOps>(
     }
 }
 
+pub struct WitnessCalculator {
+    nodes: Box<dyn NodesInterface>,
+    signals: Vec<usize>,
+    input_mapping: InputSignalsInfo,
+}
+
+impl WitnessCalculator {
+    // load and parse the graph first
+    pub fn new(graph_data: &[u8]) -> Result<Self, Box<dyn std::error::Error>> {
+        let (nodes, signals, input_mapping) =
+            deserialize_witnesscalc_graph_from_bytes(graph_data).unwrap();
+        Ok(Self {
+            nodes,
+            signals,
+            input_mapping,
+        })
+    }
+
+    // calculate by reusing the pre-parsed graph,
+    pub fn calculate(&self, inputs_json: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+        if let Some(nodes) = self.nodes.as_any().downcast_ref::<Nodes<U254, VecNodes>>() {
+            let result =
+                calc_witness_typed(nodes, inputs_json, &self.input_mapping, &self.signals)?;
+
+            // then, serialize result to wtns bytes
+            let vec_witness: Vec<FieldElement<32>> = result
+                .iter()
+                .map(|a| {
+                    TryInto::<[u8; 32]>::try_into(a.as_le_slice())
+                        .unwrap()
+                        .into()
+                })
+                .collect();
+            Ok(wtns_from_witness2(vec_witness, nodes.prime()))
+        } else if let Some(nodes) = self.nodes.as_any().downcast_ref::<Nodes<U64, VecNodes>>() {
+            let result =
+                calc_witness_typed(nodes, inputs_json, &self.input_mapping, &self.signals)?;
+
+            let vec_witness: Vec<FieldElement<8>> = result
+                .iter()
+                .map(|a| {
+                    TryInto::<[u8; 8]>::try_into(a.as_le_slice())
+                        .unwrap()
+                        .into()
+                })
+                .collect();
+            Ok(wtns_from_witness2(vec_witness, nodes.prime()))
+        } else {
+            Err(anyhow!("Invalid nodes type").into())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
